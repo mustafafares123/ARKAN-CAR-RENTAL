@@ -423,7 +423,7 @@ export default function CustomerPortal() {
               <label className="cp-field">{label("كلمة المرور","Password")}<span className="cp-password-wrap"><input className="cp-input" type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)}/><button type="button" className="cp-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? label("إخفاء كلمة المرور","Hide password") : label("إظهار كلمة المرور","Show password")}>{showPassword ? <EyeOff size={16}/> : <Eye size={16}/>}</button></span></label>
               <div className="cp-auth-actions">
                 <button className="cp-btn cp-gold" disabled={busy || !sb || !email.trim() || password.length < 6} type="button" onClick={() => void auth("in")}>{label("تسجيل الدخول","Sign in")}</button>
-                <button className="cp-btn cp-soft" disabled={busy || !email || password.length < 6} type="button" onClick={() => void auth("up")}>{label("إنشاء حساب","Create account")}</button>
+                <button className="cp-btn cp-soft" disabled={busy || !sb || !email.trim() || password.length < 8} type="button" onClick={() => void auth("up")}>{label("إنشاء حساب","Create account")}</button>
               </div>
               <button type="button" className="cp-text-link" onClick={resetPassword} disabled={busy || !email.trim()}>{label("نسيت كلمة المرور؟","Forgot password?")}</button>
               <p className="cp-muted" style={{marginBottom:0}}>{label("لإنشاء حساب جديد، كلمة المرور يجب أن تكون 8 أحرف على الأقل.","New accounts require a password of at least 8 characters.")}</p>
