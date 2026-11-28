@@ -56,11 +56,15 @@ export default function CustomerPortalPage() {
   useEffect(() => {
     const requestedCompany = new URLSearchParams(window.location.search).get("company") || "";
     setCompanyId(requestedCompany);
-    client.auth.getSession().then(({ data }) => {
+    client.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
       const currentUser = data.session?.user || null;
       setUser(currentUser);
       if (currentUser) void loadPortal(currentUser, requestedCompany || undefined);
       else setLoading(false);
+    }).catch((error:any) => {
+      setNotice("تعذر الاتصال بخدمة الحسابات: " + (error?.message || "تحقق من الإنترنت وإعدادات الخدمة."));
+      setLoading(false);
     });
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
       const currentUser = session?.user || null;
@@ -72,14 +76,25 @@ export default function CustomerPortalPage() {
   }, [client, loadPortal]);
 
   async function authenticate() {
-    setLoading(true);
-    setNotice("");
-    const result = mode === "signin"
-      ? await client.auth.signInWithPassword({ email, password })
-      : await client.auth.signUp({ email, password });
-    if (result.error) setNotice(result.error.message);
-    else if (mode === "signup" && !result.data.session) setNotice("تم إنشاء الحساب. أكّد بريدك الإلكتروني ثم سجّل الدخول.");
-    setLoading(false);
+    const normalizedEmail=email.trim().toLowerCase();
+    if(!normalizedEmail||!password||(mode==="signup"&&password.length<8)){setNotice("أدخل بريداً صحيحاً وكلمة مرور لا تقل عن 8 أحرف لإنشاء حساب.");return;}
+    setLoading(true);setNotice("");
+    try {
+      const result = mode === "signin"
+        ? await client.auth.signInWithPassword({ email: normalizedEmail, password })
+        : await client.auth.signUp({ email: normalizedEmail, password });
+      if(result.error) throw result.error;
+      if(mode==="signup"&&!result.data.session)setNotice("تم إرسال طلب إنشاء الحساب. افحص بريدك الإلكتروني ورابط التأكيد، ثم ارجع لتسجيل الدخول.");
+      else if(mode==="signin")setNotice("تم تسجيل الدخول. جارٍ تحميل حسابك...");
+    } catch(error:any) {
+      const code=String(error?.code||"");const message=String(error?.message||"");
+      if(code==="invalid_credentials"||/invalid login credentials/i.test(message))setNotice("البريد الإلكتروني أو كلمة المرور غير صحيحة. تحقق منهما وحاول مجدداً.");
+      else if(code==="email_not_confirmed")setNotice("يجب تأكيد البريد الإلكتروني أولاً. افحص الوارد والرسائل غير المرغوب فيها.");
+      else if(code==="signup_disabled")setNotice("إنشاء الحسابات معطّل حالياً. تواصل مع إدارة ARKAN.");
+      else if(code==="weak_password")setNotice("كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل.");
+      else if(/fetch failed|network|failed to fetch|load failed/i.test(message))setNotice("تعذر الوصول إلى خادم الحسابات. تحقق من الإنترنت وإعدادات Supabase.");
+      else setNotice(message||"حدث خطأ غير معروف أثناء تسجيل الحساب.");
+    } finally { setLoading(false); }
   }
 
   async function requestLink() {
