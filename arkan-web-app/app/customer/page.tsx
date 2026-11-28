@@ -54,10 +54,12 @@ export default function CustomerPortal() {
   useEffect(() => {
     const client = createClient(URL, KEY);
     setSb(client);
-    client.auth.getSession().then(({ data }) => {
+    client.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
       setSession(data.session);
-      setBusy(false);
-    });
+    }).catch((error:any) => {
+      setNotice(ar ? "تعذر الاتصال بخدمة الحسابات: " + (error?.message || "تحقق من الإنترنت وإعدادات الخدمة.") : "Could not connect to account service: " + (error?.message || "Check your internet and service settings."));
+    }).finally(() => setBusy(false));
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
     });
@@ -158,18 +160,32 @@ export default function CustomerPortal() {
     setRequestBusy(false);
   }
 
+  function authErrorText(error:any) {
+    const code=String(error?.code||"");const message=String(error?.message||"");
+    if(code==="invalid_credentials"||/invalid login credentials/i.test(message))return label("البريد الإلكتروني أو كلمة المرور غير صحيحة. تحقق منهما وحاول مجدداً.","Email or password is incorrect. Check both and try again.");
+    if(code==="email_not_confirmed")return label("يجب تأكيد البريد الإلكتروني أولاً. افحص الوارد والرسائل غير المرغوب فيها.","Confirm your email first. Check your inbox and spam folder.");
+    if(code==="signup_disabled")return label("إنشاء الحسابات معطّل حالياً. تواصل مع إدارة ARKAN.","Account registration is currently disabled. Contact ARKAN.");
+    if(code==="weak_password")return label("كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل.","Password is too weak. Use at least 8 characters.");
+    if(/fetch failed|network|failed to fetch|load failed/i.test(message))return label("تعذر الوصول إلى خادم الحسابات. تحقق من الإنترنت وإعدادات Supabase.","Could not reach the account server. Check the internet and Supabase settings.");
+    return message||label("حدث خطأ غير معروف أثناء تسجيل الحساب.","An unknown account error occurred.");
+  }
   async function auth(mode: "in" | "up") {
-    if (!sb) return;
-    setBusy(true);
-    setNotice("");
-    const result = mode === "in"
-      ? await sb.auth.signInWithPassword({ email, password })
-      : await sb.auth.signUp({ email, password });
-    if (result.error) setNotice(result.error.message);
-    else if (mode === "up" && !result.data.session) {
-      setNotice(ar ? "تم إنشاء الحساب. افحص بريدك لتأكيده ثم سجّل الدخول." : "Account created. Check your email to confirm, then sign in.");
+    if (!sb) { setNotice(label("خدمة الحسابات لم تجهز بعد. حدّث الصفحة وحاول مجدداً.","Account service is not ready. Refresh and try again.")); return; }
+    const normalizedEmail=email.trim().toLowerCase();
+    if(!normalizedEmail||!password|| (mode==="up"&&password.length<8)){setNotice(label("أدخل بريداً صحيحاً وكلمة مرور لا تقل عن 8 أحرف لإنشاء حساب.","Enter a valid email and a password of at least 8 characters to register."));return;}
+    setBusy(true);setNotice("");
+    try {
+      const result = mode === "in"
+        ? await sb.auth.signInWithPassword({ email: normalizedEmail, password })
+        : await sb.auth.signUp({ email: normalizedEmail, password });
+      if (result.error) throw result.error;
+      if (mode === "up" && !result.data.session) setNotice(label("تم إرسال طلب إنشاء الحساب. افحص بريدك الإلكتروني ورابط التأكيد، ثم ارجع لتسجيل الدخول.","Registration submitted. Check your email for the confirmation link, then return to sign in."));
+      else if (mode === "in") setNotice(label("تم تسجيل الدخول. جارٍ تحميل حسابك...","Signed in. Loading your account..."));
+    } catch(error:any) {
+      setNotice(authErrorText(error));
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function resetPassword() {
@@ -406,8 +422,8 @@ export default function CustomerPortal() {
               <label className="cp-field">{label("البريد الإلكتروني","Email address")}<input className="cp-input" type="email" autoComplete="email" placeholder="name@example.com" value={email} onChange={e => setEmail(e.target.value)}/></label>
               <label className="cp-field">{label("كلمة المرور","Password")}<span className="cp-password-wrap"><input className="cp-input" type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)}/><button type="button" className="cp-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? label("إخفاء كلمة المرور","Hide password") : label("إظهار كلمة المرور","Show password")}>{showPassword ? <EyeOff size={16}/> : <Eye size={16}/>}</button></span></label>
               <div className="cp-auth-actions">
-                <button className="cp-btn cp-gold" disabled={busy || !email || password.length < 6} onClick={() => auth("in")}>{label("تسجيل الدخول","Sign in")}</button>
-                <button className="cp-btn cp-soft" disabled={busy || !email || password.length < 6} onClick={() => auth("up")}>{label("إنشاء حساب","Create account")}</button>
+                <button className="cp-btn cp-gold" disabled={busy || !sb || !email.trim() || password.length < 6} type="button" onClick={() => void auth("in")}>{label("تسجيل الدخول","Sign in")}</button>
+                <button className="cp-btn cp-soft" disabled={busy || !email || password.length < 6} type="button" onClick={() => void auth("up")}>{label("إنشاء حساب","Create account")}</button>
               </div>
               <button type="button" className="cp-text-link" onClick={resetPassword} disabled={busy || !email.trim()}>{label("نسيت كلمة المرور؟","Forgot password?")}</button>
               <p className="cp-muted" style={{marginBottom:0}}>{label("كلمة المرور يجب أن تكون 6 أحرف على الأقل.","Password must contain at least 6 characters.")}</p>
