@@ -130,7 +130,7 @@ export default function Home() {
  const [carPhotoIndex,setCarPhotoIndex]=useState<Record<string,number>>({});
  const ar=lang==="ar"; const active=SECTIONS.find(s=>s[0]===section)!; const ActiveIcon=active[3];
  const canManageBranches=["owner","admin","manager"].includes(companyRole);
- async function attachRequestCarPhotos(items:any[],sb:SupabaseClient){return Promise.all((items||[]).map(async(item:any)=>{const car=item.car;if(!car)return item;const paths=Array.from(new Set([car.image_path,...(car.gallery_paths||[])].filter(Boolean)));const signed=await Promise.all(paths.map(async(path:string)=>{const {data}=await sb.storage.from("arkan-private").createSignedUrl(path,3600);return data?.signedUrl||"";}));const gallery_urls=[...signed.filter(Boolean),...(signed.filter(Boolean).length?[]:(car.image_url?[car.image_url]:[]))];return {...item,car:{...car,gallery_urls}};}));}
+ async function attachRequestCarPhotos(items:any[],sb:SupabaseClient){return Promise.all((items||[]).map(async(item:any)=>{const car=Array.isArray(item.car)?item.car[0]:item.car;if(!car)return {...item,car:null};const paths=Array.from(new Set([car.image_path,...(car.gallery_paths||[])].filter(Boolean)));const signed=await Promise.all(paths.map(async(path:string)=>{const {data}=await sb.storage.from("arkan-private").createSignedUrl(path,3600);return data?.signedUrl||"";}));const gallery_urls=[...signed.filter(Boolean),...(signed.filter(Boolean).length?[]:(car.image_url?[car.image_url]:[]))];return {...item,car:{...car,gallery_urls}};}));}
  useEffect(()=>{
   if(!client||!companyId||!canManageBranches)return;
   const channel=client.channel("arkan-booking-request-alerts-"+companyId)
@@ -138,9 +138,10 @@ export default function Home() {
     try{
      const {data,error}=await client.from("customer_portal_requests").select("id,car_id,user_id,request_type,customer_name,phone,start_date,end_date,message,status,created_at,car:cars(make,model,plate_number,plate,car_number,image_path,gallery_paths,image_url)").eq("id",payload.new.id).single();
      if(error)throw error;
-     if(data){const [withPhotos]=await attachRequestCarPhotos([data],client);setPortalRequests(old=>[withPhotos,...old.filter(item=>item.id!==withPhotos.id)]);}
+     const requestCar=data?(Array.isArray(data.car)?data.car[0]:data.car):null;
+     if(data){const [withPhotos]=await attachRequestCarPhotos([{...data,car:requestCar}],client);setPortalRequests(old=>[withPhotos,...old.filter(item=>item.id!==withPhotos.id)]);}
      if(data?.request_type==="booking"){
-      const vehicle=[data.car?.make,data.car?.model,data.car?.plate_number].filter(Boolean).join(" ");
+      const vehicle=[requestCar?.make,requestCar?.model,requestCar?.plate_number].filter(Boolean).join(" ");
       const alertText=(ar?"طلب حجز جديد من ":"New booking request from ")+(data.customer_name||"—")+(vehicle?(ar?" — السيارة: ":" — Vehicle: ")+vehicle:"");
       setNotice(alertText);
       if(typeof window!=="undefined"&&"Notification" in window&&Notification.permission==="granted"){
