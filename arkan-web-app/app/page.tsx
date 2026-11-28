@@ -132,8 +132,8 @@ export default function Home() {
   if(!envReady){setSessionReady(true);return;}
   const sb=createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
   setClient(sb);setCloud(true);
-  sb.auth.getSession().then(({data})=>{if(data.session)void connectCloud(sb);else setSessionReady(true);});
-  const {data:{subscription}}=sb.auth.onAuthStateChange((_event,session)=>{if(session)void connectCloud(sb);else{setCompanyId(null);setSessionReady(true);}});
+  sb.auth.getSession().then(({data,error})=>{if(error)throw error;if(data.session)void connectCloud(sb);else setSessionReady(true);}).catch((error:any)=>{setNotice(ar?"تعذر الاتصال بخدمة تسجيل الدخول: "+(error?.message||"تحقق من إعدادات الاتصال."):"Could not reach authentication: "+(error?.message||"Check the connection settings."));setSessionReady(true);});
+  const {data:{subscription}}=sb.auth.onAuthStateChange((_event,session)=>{if(session)void connectCloud(sb);else{setCompanyId(null);setCompanyRole("");setSessionReady(true);}});
   return ()=>subscription.unsubscribe();
  },[]);
  useEffect(()=>{if(localLoaded){try{const {audit,...localRows}=rows;localStorage.setItem("arkan-data-v1",JSON.stringify({...localRows,audit:[]}));}catch(e){}}},[rows,companyId,localLoaded]);
@@ -376,8 +376,41 @@ export default function Home() {
   }catch(e:any){setCompanyId(null);setNotice(ar?"تعذر إعداد السحابة. شغّل ملف supabase/cloud_cars.sql وتحقق من تسجيل الدخول. ":"Cloud setup failed. Run supabase/cloud_cars.sql and verify sign-in. "+(e?.message||""));}
   finally{setLoading(false);setSessionReady(true);}
  }
- async function signIn(){if(!client)return;setLoading(true);const {error}=await client.auth.signInWithPassword({email,password});if(error)setNotice(error.message);setLoading(false);}
- async function signUp(){if(!client)return;setLoading(true);const {data,error}=await client.auth.signUp({email,password});if(error)setNotice(error.message);else if(!data.session)setNotice(ar?"تم إنشاء الحساب. افحص بريدك لتأكيده ثم سجّل الدخول.":"Account created. Check your email to confirm, then sign in.");setLoading(false);}
+ function authErrorMessage(error:any){
+  const code=String(error?.code||"");const message=String(error?.message||"");
+  if(code==="invalid_credentials"||/invalid login credentials/i.test(message))return ar?"البريد الإلكتروني أو كلمة المرور غير صحيحة. تحقق منهما وحاول مجدداً.":"Email or password is incorrect. Check both and try again.";
+  if(code==="email_not_confirmed")return ar?"يجب تأكيد البريد الإلكتروني أولاً. افحص صندوق الوارد والبريد غير المرغوب فيه.":"Confirm your email first. Check your inbox and spam folder.";
+  if(code==="signup_disabled")return ar?"إنشاء الحسابات معطّل حالياً في إعدادات Supabase.":"New account registration is disabled in Supabase settings.";
+  if(code==="weak_password")return ar?"كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل.":"Password is too weak. Use at least 8 characters.";
+  if(code==="user_already_exists"||/already registered|already exists/i.test(message))return ar?"هذا البريد مسجل مسبقاً. استخدم تسجيل الدخول بدلاً من إنشاء حساب جديد.":"This email is already registered. Use Sign in instead.";
+  if(/fetch failed|network|failed to fetch|load failed/i.test(message))return ar?"تعذر الوصول إلى خادم تسجيل الدخول. تحقق من الإنترنت وإعدادات Supabase في Vercel.":"Could not reach the authentication server. Check the internet connection and Supabase settings in Vercel.";
+  return message|| (ar?"حدث خطأ غير معروف أثناء المصادقة.":"An unknown authentication error occurred.");
+ }
+ async function signIn(){
+  const normalizedEmail=email.trim().toLowerCase();
+  if(!client){setNotice(ar?"خدمة تسجيل الدخول لم تجهز بعد. حدّث الصفحة وحاول مجدداً.":"Authentication is not ready. Refresh the page and try again.");return;}
+  if(!normalizedEmail||!password){setNotice(ar?"أدخل البريد الإلكتروني وكلمة المرور.":"Enter your email and password.");return;}
+  setLoading(true);setNotice("");let hasSession=false;
+  try{
+   const {data,error}=await client.auth.signInWithPassword({email:normalizedEmail,password});
+   if(error)throw error;if(!data.session)throw new Error("Authentication succeeded but no session was returned.");
+   hasSession=true;setNotice(ar?"تم تسجيل الدخول بنجاح. جارٍ تحميل بيانات الشركة والصلاحيات...":"Signed in. Loading company data and permissions...");
+  }catch(error:any){setNotice(authErrorMessage(error));}
+  finally{if(!hasSession)setLoading(false);}
+ }
+ async function signUp(){
+  const normalizedEmail=email.trim().toLowerCase();
+  if(!client){setNotice(ar?"خدمة التسجيل لم تجهز بعد. حدّث الصفحة وحاول مجدداً.":"Registration is not ready. Refresh the page and try again.");return;}
+  if(!normalizedEmail||password.length<8){setNotice(ar?"أدخل بريداً صحيحاً وكلمة مرور لا تقل عن 8 أحرف.":"Enter a valid email and a password of at least 8 characters.");return;}
+  setLoading(true);setNotice("");let hasSession=false;
+  try{
+   const {data,error}=await client.auth.signUp({email:normalizedEmail,password});
+   if(error)throw error;
+   if(data.session){hasSession=true;setNotice(ar?"تم إنشاء الحساب وتسجيل الدخول. جارٍ إعداد مساحة الشركة...":"Account created and signed in. Setting up your company workspace...");}
+   else setNotice(ar?"تم إرسال طلب إنشاء الحساب. افحص بريدك الإلكتروني ورابط التأكيد، ثم ارجع لتسجيل الدخول.":"Registration submitted. Check your email for the confirmation link, then return to sign in.");
+  }catch(error:any){setNotice(authErrorMessage(error));}
+  finally{if(!hasSession)setLoading(false);}
+ }
  async function signOut(){if(!client)return;await client.auth.signOut();setCompanyId(null);setCompanyRole("");setBranches([]);setActiveBranchId("");setRows(old=>({...old,cars:initial.cars}));}
  async function importLocalCars(){if(!client||!companyId)return;setLoading(true);try{
   const saved=localStorage.getItem("arkan-data-v1");const localRows=saved?JSON.parse(saved).cars||[]:[];
@@ -394,7 +427,7 @@ export default function Home() {
  }catch(e:any){setNotice((ar?"فشل الاستيراد: ":"Import failed: ")+(e?.message||""));}finally{setLoading(false);}}
 
  if(envReady&&!sessionReady)return <main className="app" dir="rtl"><div className="auth-gate"><div className="auth-card"><div className="brand-mark">A</div><h1>ARKAN CO.</h1><p>{ar?"جارٍ الاتصال بقاعدة بيانات أركان...":"Connecting to ARKAN cloud..."}</p></div></div></main>;
- if(envReady&&!companyId)return <main className="app" dir="rtl"><div className="auth-gate"><div className="auth-card"><div className="brand-mark">A</div><h1>ARKAN CO.</h1><p>{ar?"سجّل الدخول لمزامنة سيارات الشركة وصورها بين الأجهزة.":"Sign in to sync company vehicles and photos across devices."}</p><label>{ar?"البريد الإلكتروني":"Email"}<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email"/></label><label>{ar?"كلمة المرور":"Password"}<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></label><button className="primary-btn" disabled={loading||!email||password.length<6} onClick={signIn}>{ar?"تسجيل الدخول":"Sign in"}</button><button className="secondary-btn" disabled={loading||!email||password.length<6} onClick={signUp}>{ar?"إنشاء حساب جديد":"Create account"}</button>{notice&&<p className="auth-notice">{notice}</p>}<small>{ar?"يجب تشغيل إعداد قاعدة البيانات السحابية أولاً.":"Cloud database setup must be applied first."}</small></div></div></main>;
+ if(envReady&&!companyId)return <main className="app" dir="rtl"><div className="auth-gate"><div className="auth-card"><div className="brand-mark">A</div><h1>ARKAN CO.</h1><p>{ar?"سجّل الدخول لمزامنة سيارات الشركة وصورها بين الأجهزة.":"Sign in to sync company vehicles and photos across devices."}</p><form onSubmit={e=>{e.preventDefault();void signIn();}}><label>{ar?"البريد الإلكتروني":"Email"}<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" inputMode="email"/></label><label>{ar?"كلمة المرور":"Password"}<input type="password" required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></label><button className="primary-btn" type="submit" disabled={loading||!client||!email.trim()||!password}>{loading?(ar?"جارٍ التنفيذ...":"Please wait..."):(ar?"تسجيل الدخول":"Sign in")}</button><button className="secondary-btn" type="button" disabled={loading||!client||!email.trim()||password.length<8} onClick={()=>void signUp()}>{ar?"إنشاء حساب جديد":"Create account"}</button>{password.length>0&&password.length<8&&<small>{ar?"لإنشاء حساب جديد، يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.":"New accounts require a password of at least 8 characters."}</small>}</form>{notice&&<p className="auth-notice" role="status" aria-live="polite">{notice}</p>}<small>{ar?"تأكد من اتصال الإنترنت. إذا استمرت المشكلة، ستظهر رسالة توضح سببها بدلاً من توقف الزر.":"Check your internet connection. If a problem occurs, a clear error will be shown instead of a silent failure."}</small></div></div></main>;
  const nav=<>{SECTIONS.map(s=>{const Icon=s[3];return <button key={s[0]} className={"nav-item "+(section===s[0]?"selected":"")} onClick={()=>{setSection(s[0]);setQuery("");setMobileOpen(false)}}><Icon size={18}/><span>{title(s)}</span></button>})}</>;
  const sectionLabel=title(active);
  return <main className={ar?"app rtl":"app ltr"} dir={ar?"rtl":"ltr"}>
