@@ -426,7 +426,7 @@ export default function CustomerPortal() {
                 <button className="cp-btn cp-soft" disabled={busy || !email || password.length < 6} type="button" onClick={() => void auth("up")}>{label("إنشاء حساب","Create account")}</button>
               </div>
               <button type="button" className="cp-text-link" onClick={resetPassword} disabled={busy || !email.trim()}>{label("نسيت كلمة المرور؟","Forgot password?")}</button>
-              <p className="cp-muted" style={{marginBottom:0}}>{label("كلمة المرور يجب أن تكون 6 أحرف على الأقل.","Password must contain at least 6 characters.")}</p>
+              <p className="cp-muted" style={{marginBottom:0}}>{label("لإنشاء حساب جديد، كلمة المرور يجب أن تكون 8 أحرف على الأقل.","New accounts require a password of at least 8 characters.")}</p>
             </div> : <div className="cp-panel">
               <div className="cp-panel-title"><h3>{label("حسابك في أركان","Your ARKAN account")}</h3><UserRound color="#b18b42"/></div>
               <b style={{fontSize:13,overflowWrap:"anywhere"}}>{session.user.email}</b>
