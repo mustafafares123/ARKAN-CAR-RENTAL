@@ -39,6 +39,7 @@ export default function CustomerPortal() {
   const [favorites, setFavorites] = useState<string[]>([]);
   const [favoritesReady, setFavoritesReady] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [galleryIndexByCar, setGalleryIndexByCar] = useState<Record<string, number>>({});
   const [showPassword, setShowPassword] = useState(false);
   const [selectedCar, setSelectedCar] = useState<Car | null>(null);
   const [requestType, setRequestType] = useState<"booking" | "inquiry">("booking");
@@ -99,7 +100,7 @@ export default function CustomerPortal() {
       setNotice("تعذر تحميل السيارات حالياً. حاول تحديث القائمة بعد قليل.");
     } else {
       const catalog = await Promise.all(((data || []) as Car[]).map(async (car) => {
-        const paths = Array.from(new Set([...(car.gallery_paths || []), car.image_path].filter((path): path is string => Boolean(path))));
+        const paths = Array.from(new Set([car.image_path, ...(car.gallery_paths || [])].filter((path): path is string => Boolean(path))));
         const signed = await Promise.all(paths.map(async (path) => {
           const { data: file, error: imageError } = await client.storage.from("arkan-private").createSignedUrl(path, 3600);
           return imageError ? null : file?.signedUrl || null;
@@ -267,6 +268,7 @@ export default function CustomerPortal() {
         .cp-photo{height:174px;background:linear-gradient(135deg,#e9edf2,#f7f8fa);display:grid;place-items:center;color:#9ba8b8;position:relative;overflow:hidden}
         .cp-photo:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#14253d12,transparent 50%);pointer-events:none}
         .cp-photo img{width:100%;height:100%;object-fit:cover}
+        .cp-gallery-arrow{position:absolute;z-index:3;top:50%;transform:translateY(-50%);width:34px;height:34px;border:1px solid #ffffffa8;border-radius:50%;background:#14253dcc;color:#fff;font-size:25px;line-height:1;display:grid;place-items:center;cursor:pointer;box-shadow:0 3px 12px #14253d35}.cp-gallery-arrow.prev{inset-inline-start:10px}.cp-gallery-arrow.next{inset-inline-end:10px}.cp-gallery-count{position:absolute;z-index:3;bottom:10px;inset-inline-end:12px;border-radius:20px;padding:4px 9px;background:#14253dcc;color:#fff;font:700 11px Inter;direction:ltr}
         .cp-photo-label{position:absolute;top:12px;inset-inline-start:12px;background:#fff;color:#47795e;border:1px solid #d9eadf;border-radius:20px;padding:5px 9px;font-size:10px;font-weight:700;z-index:1}
         .cp-cardbody{padding:16px}
         .cp-car-title{font-size:17px;font-weight:800;color:#20344f}
@@ -379,8 +381,9 @@ export default function CustomerPortal() {
               : <div className="cp-grid">{visibleCars.map(car => <article className="cp-card" key={car.id}>
                   <div className="cp-photo">
                     <button type="button" className={favorites.includes(car.id) ? "cp-favorite active" : "cp-favorite"} onClick={() => toggleFavorite(car.id)} aria-label={favorites.includes(car.id) ? label("إزالة من المفضلة","Remove from favorites") : label("إضافة إلى المفضلة","Add to favorites")} aria-pressed={favorites.includes(car.id)}><Heart size={17} fill={favorites.includes(car.id) ? "currentColor" : "none"}/></button>
-                    {car.image_url ? <img src={car.image_url} alt={`${car.make || ""} ${car.model || ""}`} loading="lazy"/> : <CarFront size={55} strokeWidth={1.2}/>}
+                    {(car.gallery_urls[galleryIndexByCar[car.id] || 0] || car.image_url) ? <img src={car.gallery_urls[galleryIndexByCar[car.id] || 0] || car.image_url} alt={`${car.make || ""} ${car.model || ""}`} loading="lazy"/> : <CarFront size={55} strokeWidth={1.2}/>}
                     <span className="cp-photo-label">{label("متاحة الآن","Available")}</span>
+                    {car.gallery_urls.length > 1 && <><button type="button" className="cp-gallery-arrow prev" onClick={() => setGalleryIndexByCar(old => ({...old,[car.id]:((old[car.id] || 0)-1+car.gallery_urls.length)%car.gallery_urls.length}))} aria-label={label("الصورة السابقة","Previous photo")}>‹</button><button type="button" className="cp-gallery-arrow next" onClick={() => setGalleryIndexByCar(old => ({...old,[car.id]:((old[car.id] || 0)+1)%car.gallery_urls.length}))} aria-label={label("الصورة التالية","Next photo")}>›</button><span className="cp-gallery-count">{(galleryIndexByCar[car.id] || 0)+1} / {car.gallery_urls.length}</span></>}
                   </div>
                   {car.gallery_urls.length > 1 && <div className="cp-photo-thumbs">{car.gallery_urls.slice(1, 5).map((url, index) => <img key={url} src={url} alt={label(`صورة إضافية ${index + 1}`, `Additional view ${index + 1}`)} loading="lazy" />)}</div>}
                   <div className="cp-cardbody">
