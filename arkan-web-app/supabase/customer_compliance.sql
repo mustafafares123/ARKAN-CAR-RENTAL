@@ -27,8 +27,9 @@ alter table public.customers
 create or replace function public.assert_customer_eligible_for_rental(target_customer uuid, target_company uuid)
 returns void
 language plpgsql
+stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare c public.customers%rowtype;
 begin
@@ -43,8 +44,8 @@ begin
   if c.id is null then
     raise exception 'Customer was not found in this company';
   end if;
-  if c.date_of_birth is null or c.date_of_birth > (current_date - interval '24 years')::date then
-    raise exception 'Rental rejected: customer must be at least 24 years old';
+  if c.date_of_birth is null or c.date_of_birth > (current_date - interval '25 years')::date then
+    raise exception 'Rental rejected: customer must be older than 24 years';
   end if;
   if c.license_issue_date is null or c.license_issue_date >= (current_date - interval '2 years')::date then
     raise exception 'Rental rejected: driving licence must have been held for more than two full years';
@@ -52,6 +53,12 @@ begin
   if c.license_expiry_date is null or c.license_expiry_date < current_date
      or c.license_expiry_date <= c.license_issue_date then
     raise exception 'Rental rejected: driving licence is expired or invalid';
+  end if;
+  if nullif(btrim(coalesce(nullif(btrim(c.identity_no), ''), nullif(btrim(c.national_id), ''))), '') is null then
+    raise exception 'Rental rejected: a valid identity number is required';
+  end if;
+  if nullif(btrim(c.license_number), '') is null then
+    raise exception 'Rental rejected: a valid driving licence number is required';
   end if;
   if c.identity_front_path is null or c.identity_back_path is null then
     raise exception 'Rental rejected: both sides of the identity document are required';
@@ -102,19 +109,50 @@ insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('arkan-private','arkan-private',false,10485760,array['image/jpeg','image/png','image/webp','application/pdf'])
 on conflict(id) do update set public=false,file_size_limit=10485760,allowed_mime_types=excluded.allowed_mime_types;
 
+-- Customer identity documents are visible only to company owners, admins and managers.
 drop policy if exists "ARKAN members read customer documents" on storage.objects;
-create policy "ARKAN members read customer documents" on storage.objects for select to authenticated
-using(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid));
+drop policy if exists "ARKAN managers read customer documents" on storage.objects;
+create policy "ARKAN managers read customer documents" on storage.objects for select to authenticated
+using(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+);
 drop policy if exists "ARKAN members upload customer documents" on storage.objects;
 create policy "ARKAN members upload customer documents" on storage.objects for insert to authenticated
-with check(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid));
+with check(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and public.is_company_member((storage.foldername(name))[1]::uuid)
+);
 drop policy if exists "ARKAN members update customer documents" on storage.objects;
-create policy "ARKAN members update customer documents" on storage.objects for update to authenticated
-using(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid))
-with check(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid));
+drop policy if exists "ARKAN managers update customer documents" on storage.objects;
+create policy "ARKAN managers update customer documents" on storage.objects for update to authenticated
+using(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+)
+with check(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+);
 drop policy if exists "ARKAN managers delete customer documents" on storage.objects;
 create policy "ARKAN managers delete customer documents" on storage.objects for delete to authenticated
-using(bucket_id='arkan-private' and exists(select 1 from public.company_members m where m.company_id=(storage.foldername(name))[1]::uuid and m.user_id=auth.uid() and m.role in ('owner','admin','manager')));
+using(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+);
 
 create table if not exists public.sms_reminders(
  id uuid primary key default gen_random_uuid(),
