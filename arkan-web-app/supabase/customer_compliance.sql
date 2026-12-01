@@ -43,8 +43,8 @@ begin
   if c.id is null then
     raise exception 'Customer was not found in this company';
   end if;
-  if c.date_of_birth is null or c.date_of_birth > (current_date - interval '24 years')::date then
-    raise exception 'Rental rejected: customer must be at least 24 years old';
+  if c.date_of_birth is null or c.date_of_birth > (current_date - interval '25 years')::date then
+    raise exception 'Rental rejected: customer must be older than 24 years';
   end if;
   if c.license_issue_date is null or c.license_issue_date >= (current_date - interval '2 years')::date then
     raise exception 'Rental rejected: driving licence must have been held for more than two full years';
@@ -52,6 +52,12 @@ begin
   if c.license_expiry_date is null or c.license_expiry_date < current_date
      or c.license_expiry_date <= c.license_issue_date then
     raise exception 'Rental rejected: driving licence is expired or invalid';
+  end if;
+  if nullif(btrim(coalesce(nullif(btrim(c.identity_no), ''), nullif(btrim(c.national_id), ''))), '') is null then
+    raise exception 'Rental rejected: a valid identity number is required';
+  end if;
+  if nullif(btrim(c.license_number), '') is null then
+    raise exception 'Rental rejected: a valid driving licence number is required';
   end if;
   if c.identity_front_path is null or c.identity_back_path is null then
     raise exception 'Rental rejected: both sides of the identity document are required';
