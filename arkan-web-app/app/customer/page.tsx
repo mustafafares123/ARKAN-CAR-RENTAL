@@ -125,6 +125,11 @@ export default function CustomerPortal() {
       setNotice(label("سجّل الدخول أولاً لإرسال طلب حجز أو استفسار. يمكنك تصفح السيارات دون تسجيل الدخول.", "Sign in first to send a booking request or enquiry. You can browse the fleet without signing in."));
       return;
     }
+    if (type === "booking" && !linked) {
+      setNotice(label("طلب الحجز غير متاح قبل ربط حسابك بملف العميل واعتماد بيانات الهوية والرخصة. يمكنك إرسال استفسار فقط.", "Booking requests are unavailable until your account is linked to an approved customer profile with verified identity and driving-licence details. You can still send an enquiry."));
+      setTab("profile");
+      return;
+    }
     setNotice("");
     setSelectedCar(car);
     setRequestType(type);
@@ -138,6 +143,11 @@ export default function CustomerPortal() {
   async function submitVehicleRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!sb || !session || !selectedCar) return;
+    if (requestType === "booking" && !linked) {
+      setNotice(label("لا يمكن إرسال طلب حجز قبل اعتماد ملف العميل والهوية والرخصة. يمكنك إرسال استفسار بدلاً من ذلك.", "A booking request cannot be sent until your customer profile, identity and driving licence are approved. You can send an enquiry instead."));
+      setSelectedCar(null);
+      return;
+    }
     setRequestBusy(true);
     const { error } = await sb.from("customer_portal_requests").insert({
       company_id: selectedCar.company_id,
@@ -403,11 +413,11 @@ export default function CustomerPortal() {
                       <span className="cp-muted">{label("السعر اليومي","Daily rate")}</span>
                     </div>
                     <div className="cp-request-actions">
-                      <button className="cp-btn cp-gold" type="button" onClick={() => openVehicleRequest(car, "booking")}>{label("اطلب حجزاً","Request booking")}<CalendarDays size={15}/></button>
+                      <button className="cp-btn cp-gold" type="button" disabled={!!session && !linked} onClick={() => openVehicleRequest(car, "booking")}>{label("اطلب حجزاً","Request booking")}<CalendarDays size={15}/></button>
                       <button className="cp-btn cp-dark" type="button" onClick={() => openVehicleRequest(car, "inquiry")}>{label("استفسار","Enquire")}<ArrowUpRight size={15}/></button>
                     </div>
                     {!session && <div className="cp-muted cp-card-hint">{label("سجّل الدخول لإرسال طلب حجز أو استفسار. تصفح السيارات متاح للجميع.","Sign in to send a booking request or enquiry. Browsing is open to everyone.")}</div>}
-                    {session && !linked && <div className="cp-muted cp-card-hint">{label("يمكنك إرسال طلب الآن؛ تثبيت الحجز النهائي يتطلب ربط الحساب واعتماد الهوية والرخصة.","You can send a request now; final booking confirmation requires account linking and verified ID and licence.")}</div>}
+                    {session && !linked && <div className="cp-muted cp-card-hint">{label("يمكنك إرسال استفسار فقط. يتاح طلب الحجز بعد ربط الحساب واعتماد الهوية والرخصة.","You can send an enquiry only. Booking requests become available after your account, identity and driving licence are approved.")}</div>}
                   </div>
                 </article>)}</div>}
             </>}
@@ -449,7 +459,7 @@ export default function CustomerPortal() {
           <section className="cp-modal" role="dialog" aria-modal="true" aria-labelledby="cp-request-title" dir={ar ? "rtl" : "ltr"}>
             <div className="cp-panel-title"><div><h2 id="cp-request-title">{requestType === "booking" ? label("طلب حجز سيارة","Request a vehicle booking") : label("استفسار عن السيارة","Vehicle enquiry")}</h2><div className="cp-muted">{selectedCar.make} {selectedCar.model} · {Number(selectedCar.daily_rate || 0).toLocaleString("en-US")} ₪ {label("لليوم","per day")}</div></div><button type="button" className="cp-modal-close" onClick={() => setSelectedCar(null)} aria-label={label("إغلاق","Close")}><X size={19}/></button></div>
             <form onSubmit={submitVehicleRequest}>
-              <div className="cp-request-type"><button type="button" className={requestType === "booking" ? "active" : ""} onClick={() => setRequestType("booking")}>{label("طلب حجز","Booking request")}</button><button type="button" className={requestType === "inquiry" ? "active" : ""} onClick={() => setRequestType("inquiry")}>{label("استفسار","Enquiry")}</button></div>
+              <div className="cp-request-type"><button type="button" disabled={!linked} className={requestType === "booking" ? "active" : ""} onClick={() => setRequestType("booking")}>{label("طلب حجز","Booking request")}</button><button type="button" className={requestType === "inquiry" ? "active" : ""} onClick={() => setRequestType("inquiry")}>{label("استفسار","Enquiry")}</button></div>
               <label className="cp-field">{label("الاسم الكامل","Full name")}<input className="cp-input" required minLength={2} maxLength={120} value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
               <label className="cp-field">{label("رقم الهاتف","Phone number")}<input className="cp-input" required minLength={5} maxLength={40} type="tel" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} /></label>
               {requestType === "booking" && <div className="cp-date-grid"><label className="cp-field">{label("تاريخ الاستلام","Pickup date")}<input className="cp-input" type="date" required min={new Date().toISOString().slice(0,10)} value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label><label className="cp-field">{label("تاريخ الإرجاع","Return date")}<input className="cp-input" type="date" required min={startDate || new Date().toISOString().slice(0,10)} value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label></div>}
