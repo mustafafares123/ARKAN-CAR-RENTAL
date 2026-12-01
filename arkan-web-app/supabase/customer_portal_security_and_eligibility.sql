@@ -6,6 +6,7 @@
 create or replace function public.assert_customer_eligible_for_rental(target_customer uuid, target_company uuid)
 returns void
 language plpgsql
+stable
 security definer
 set search_path = public, pg_temp
 as $$
