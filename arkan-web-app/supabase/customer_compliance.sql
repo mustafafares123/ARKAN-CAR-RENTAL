@@ -27,8 +27,9 @@ alter table public.customers
 create or replace function public.assert_customer_eligible_for_rental(target_customer uuid, target_company uuid)
 returns void
 language plpgsql
+stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare c public.customers%rowtype;
 begin
@@ -108,19 +109,50 @@ insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('arkan-private','arkan-private',false,10485760,array['image/jpeg','image/png','image/webp','application/pdf'])
 on conflict(id) do update set public=false,file_size_limit=10485760,allowed_mime_types=excluded.allowed_mime_types;
 
+-- Customer identity documents are visible only to company owners, admins and managers.
 drop policy if exists "ARKAN members read customer documents" on storage.objects;
-create policy "ARKAN members read customer documents" on storage.objects for select to authenticated
-using(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid));
+drop policy if exists "ARKAN managers read customer documents" on storage.objects;
+create policy "ARKAN managers read customer documents" on storage.objects for select to authenticated
+using(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+);
 drop policy if exists "ARKAN members upload customer documents" on storage.objects;
 create policy "ARKAN members upload customer documents" on storage.objects for insert to authenticated
-with check(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid));
+with check(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and public.is_company_member((storage.foldername(name))[1]::uuid)
+);
 drop policy if exists "ARKAN members update customer documents" on storage.objects;
-create policy "ARKAN members update customer documents" on storage.objects for update to authenticated
-using(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid))
-with check(bucket_id='arkan-private' and public.is_company_member((storage.foldername(name))[1]::uuid));
+drop policy if exists "ARKAN managers update customer documents" on storage.objects;
+create policy "ARKAN managers update customer documents" on storage.objects for update to authenticated
+using(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+)
+with check(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+);
 drop policy if exists "ARKAN managers delete customer documents" on storage.objects;
 create policy "ARKAN managers delete customer documents" on storage.objects for delete to authenticated
-using(bucket_id='arkan-private' and exists(select 1 from public.company_members m where m.company_id=(storage.foldername(name))[1]::uuid and m.user_id=auth.uid() and m.role in ('owner','admin','manager')));
+using(
+ bucket_id='arkan-private'
+ and (storage.foldername(name))[2]='customers'
+ and exists(select 1 from public.company_members m
+   where m.company_id=(storage.foldername(name))[1]::uuid
+     and m.user_id=auth.uid() and m.role in ('owner','admin','manager'))
+);
 
 create table if not exists public.sms_reminders(
  id uuid primary key default gen_random_uuid(),
